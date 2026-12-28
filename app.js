@@ -126,10 +126,9 @@ function escapeHtml(str) {
 }
 
 /* Native scrolling keeps the same sequence for wheel, touch and keyboard. */
-const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
-// An explicit preview link opts in for this page only. All other visits follow the OS.
-const previewMotion = new URLSearchParams(location.search).get('motion') === 'on';
-const motionEnabled = () => previewMotion || !motionPreference.matches;
+// Motion is on by default; ?motion=off disables it for this page visit.
+const motionDisabled = new URLSearchParams(location.search).get('motion') === 'off';
+const motionEnabled = () => !motionDisabled;
 const sections = Array.from(document.querySelectorAll('.page-view'));
 
 function goToSection(page) {
@@ -200,7 +199,6 @@ function initPointerMotion() {
     image.style.transform = `translate(${x * 54}px, ${y * 38}px) rotateY(${x * 11}deg) rotateX(${-y * 7}deg)`;
   });
   hero.addEventListener('pointerleave', reset);
-  motionPreference.addEventListener('change', reset);
 }
 
 function initScrollMotion() {
@@ -232,10 +230,11 @@ function initScrollMotion() {
   function update(time) {
     frame = null;
     const delta = scrollY - position;
-    const elapsed = Math.min(48, time - lastTime);
+    const elapsed = lastTime ? Math.min(48, Math.max(0, time - lastTime)) : 16;
     lastTime = time;
     if (Math.abs(delta) < 0.5 || Math.abs(delta) > innerHeight) {
       position = scrollY;
+      lastTime = 0;
     } else {
       position += delta * (1 - Math.exp(-elapsed / 70));
       frame = requestAnimationFrame(update);
@@ -246,10 +245,13 @@ function initScrollMotion() {
   function measure() {
     cancelAnimationFrame(frame);
     frame = null;
+    lastTime = 0;
     tracks.forEach(({ animation }) => animation.cancel());
     tracks.length = 0;
-    root.classList.toggle('motion', motionEnabled());
-    if (!motionEnabled()) return;
+    const enabled = motionEnabled();
+    root.classList.toggle('motion', enabled);
+    root.classList.toggle('no-motion', !enabled);
+    if (!enabled) return;
 
     const height = innerHeight;
     const wide = innerWidth > 900 && innerWidth / height >= 4 / 3;
@@ -284,21 +286,21 @@ function initScrollMotion() {
       { transform: 'translate(5vw, -14vh) rotate(14deg)', opacity: 0 }
     ]);
     for (const [selector, shift] of [['.hero-float-left', -1], ['.hero-float-right', 1]]) {
+      const driftX = shift < 0 && wide ? 1.4 : (wide ? 3 : 1);
       track(hero.querySelector(selector), 0, hold, [
         { transform: 'none' },
-        { transform: `translate(${shift * (wide ? 3 : 1)}vw, ${stacked ? 1 : -5}vh)` }
+        { transform: `translate(${shift * driftX}vw, ${stacked ? 1 : -5}vh)` }
       ]);
     }
 
     document.querySelectorAll('.tech-row').forEach((row, i) => {
-      const distance = (i ? 1 : -1) * (wide ? 23 : 8);
-      const start = top(row) - height;
-      track(row, start, top(row) + row.offsetHeight, [
+      const distance = (i ? 1 : -1) * (wide ? 18 : 8);
+      const start = top(row) - height * 0.98;
+      const end = Math.min(maxScroll, top(row) - height * 0.35);
+      track(row, Math.min(start, end - 120), end, [
         { transform: `translateX(${distance}%)` },
-        { transform: 'translateX(0%)', offset: 0.42 },
-        { transform: 'translateX(0%)', offset: 0.58 },
-        { transform: `translateX(${-distance}%)` }
-      ], 'ease-in-out');
+        { transform: 'translateX(0%)' }
+      ], 'ease-out');
     });
 
     function reveal(selector, from) {
@@ -313,7 +315,7 @@ function initScrollMotion() {
     reveal('.page-title, .projects-heading, .tech-heading, .contact-card h2', {
       transform: 'translateY(64px) rotate(3deg)', clipPath: 'inset(0 0 100% 0)', opacity: 0.25
     });
-    reveal('.tech-card', { transform: 'perspective(800px) rotateX(17deg) scale(.85)', opacity: 0.22 });
+    reveal('.tech-card', { transform: 'perspective(800px) translateY(28px) rotateX(17deg) scale(.85)', opacity: 0.22 });
     reveal('.cap-card, .tier-block', { transform: 'translateY(54px)', opacity: 0.15 });
     reveal('.page-intro, .tech-subtitle, .tag-row, .tier-filters, .achievement-card, .tech-hud-row, .contact-row',
       { transform: 'translateY(36px)', opacity: 0 });
@@ -322,7 +324,8 @@ function initScrollMotion() {
     const copy = document.querySelector('.about-copy');
     const paragraphs = copy.querySelectorAll('p');
     const start = top(copy) - height * 0.86;
-    const span = (top(copy.querySelector('.tag-row')) - height * 0.65 - start) / paragraphs.length;
+    const rawEnd = top(copy.querySelector('.tag-row')) - height * 0.62;
+    const span = Math.max(height * 0.22, rawEnd - start) / paragraphs.length;
     paragraphs.forEach((paragraph, index) => {
       track(paragraph, start + span * index, start + span * (index + 1),
         [{ backgroundPosition: '100% 0%' }, { backgroundPosition: '0% 0%' }]);
@@ -336,10 +339,18 @@ function initScrollMotion() {
       card.style.setProperty('--card-height', `${cardHeight}px`);
       nextTop += cardHeight + gap;
       if (!card.nextElementSibling) break;
-      track(card, nextTop - height * 0.9, nextTop - height * 0.15, [
-        { transform: 'none', opacity: 1 },
-        { transform: 'scale(.92)', opacity: 0.35 }
+      const start = nextTop - height * 0.9;
+      const end = nextTop - height * 0.15;
+      track(card, start, end, [
+        { transform: 'none', filter: 'brightness(1)' },
+        { transform: 'scale(.92)', filter: 'brightness(0.95)' }
       ]);
+      card.querySelectorAll(':scope > *').forEach((child) => {
+        track(child, start, end, [
+          { opacity: 1 },
+          { opacity: 0.4 }
+        ]);
+      });
     }
 
     // Finish measuring before any transforms can affect another element's bounds.
@@ -356,7 +367,6 @@ function initScrollMotion() {
   window.addEventListener('scroll', () => {
     if (tracks.length && !frame) frame = requestAnimationFrame(update);
   }, { passive: true });
-  motionPreference.addEventListener('change', measure);
   window.addEventListener('resize', measure);
   const layout = new ResizeObserver(measure);
   sections.forEach((section) => layout.observe(section));

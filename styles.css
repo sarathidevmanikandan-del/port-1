@@ -783,6 +783,10 @@ button:focus-visible, a:focus-visible { outline: 3px solid #896442; outline-offs
 @media (prefers-reduced-motion: reduce) {
   html:not(.motion) * { animation: none !important; transition: none !important; }
 }
+html.no-motion * {
+  animation: none !important;
+  transition: none !important;
+}
 @media (forced-colors: active) {
   .page-title, .projects-heading, .tech-heading, .word-letter, .showcase-card .project-index, .about-copy p {
     color: CanvasText;
